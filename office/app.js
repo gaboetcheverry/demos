@@ -243,6 +243,8 @@ const AGENTS = [
 let selectedRoom = ROOMS[0];
 let selectedAgentId = 'antigravity';
 let coffeeMode = false;
+let breakTimer = null;
+let breakSecsLeft = 0;
 
 const roomsGrid = document.getElementById('roomsGrid');
 const agentList = document.getElementById('agentList');
@@ -290,9 +292,14 @@ document.querySelectorAll('[data-modal]').forEach((btn) => {
 
 function selectRoom(room) {
   selectedRoom = room;
-  insTitle.textContent = room.name;
-  insDesc.textContent = room.desc;
-  insBotImg.src = room.id === 'avatar3d' ? '../3d-hero/assets/avatar-neutral.png' : room.img;
+  const isLunch = room.id === 'lounge' && coffeeMode;
+  insTitle.textContent = isLunch ? 'Lounge · Receso de Lunch ☕' : room.name;
+  insDesc.textContent = isLunch
+    ? 'Los 6 agentes están reunidos tomando café y loncheando juntos. Al terminar el receso regresan solos a sus oficinas.'
+    : room.desc;
+  insBotImg.src = isLunch
+    ? 'assets/areas/lounge-lunch.png'
+    : (room.id === 'avatar3d' ? '../3d-hero/assets/avatar-neutral.png' : room.img);
   if (room.liveLinks && room.liveLinks.length) {
     insLink.href = room.liveLinks[0].href;
     insLink.target = '_blank';
@@ -309,28 +316,44 @@ function selectRoom(room) {
 
 function renderRooms() {
   roomsGrid.innerHTML = ROOMS.map((r) => {
+    const isLounge = r.id === 'lounge';
+    const isLunchParty = coffeeMode && isLounge;
+    const isOnBreak = coffeeMode && !isLounge;
     const here = AGENTS.filter((a) => (coffeeMode ? 'lounge' : a.homeRoom) === r.id);
-    const dockHtml = here
-      .map(
-        (a) => `
-        <div class="dock-agent" style="--ag-color:${a.color}" title="${a.name}: ${coffeeMode ? 'Pausa de café' : a.tasks[a.taskIdx]}">
-          <img src="${a.img}" alt="${a.name}" />
-          <span>${coffeeMode ? a.name : a.tasks[a.taskIdx]}</span>
-        </div>`
-      )
-      .join('');
+
+    const imgSrc = isLunchParty ? 'assets/areas/lounge-lunch.png' : r.img;
+    const imgCls = isLunchParty ? 'room-photo is-full' : 'room-photo';
+    const badgeText = isLunchParty ? '☕ LUNCH · 6/6' : r.badge;
+    const badgeCls = isLunchParty ? 'live' : r.badgeCls;
+
+    const dockHtml = isLunchParty
+      ? `<div class="dock-agent" style="--ag-color:#ec4899"><img src="assets/agentes/antigravity.png" alt="Equipo" /><span>6 agentes en receso</span></div>`
+      : here
+          .map(
+            (a) => `
+            <div class="dock-agent" style="--ag-color:${a.color}" title="${a.name}: ${a.tasks[a.taskIdx]}">
+              <img src="${a.img}" alt="${a.name}" />
+              <span>${a.tasks[a.taskIdx]}</span>
+            </div>`
+          )
+          .join('');
+
+    const breakHtml = isOnBreak
+      ? `<div class="break-overlay"><span>☕ En el Lounge</span></div>`
+      : '';
 
     return `
-      <button type="button" class="room-card ${selectedRoom.id === r.id ? 'is-selected' : ''}" data-room="${r.id}" style="--room-accent:${r.accent}">
+      <button type="button" class="room-card ${selectedRoom.id === r.id ? 'is-selected' : ''} ${isOnBreak ? 'is-on-break' : ''} ${isLunchParty ? 'is-lunch-party' : ''}" data-room="${r.id}" style="--room-accent:${r.accent}">
         <div class="room-media">
-          <img src="${r.img}" alt="${r.name}" class="room-photo" loading="lazy" />
-          <span class="room-badge ${r.badgeCls}">${r.badge}</span>
+          <img src="${imgSrc}" alt="${r.name}" class="${imgCls}" loading="lazy" />
+          <span class="room-badge ${badgeCls}">${badgeText}</span>
+          ${breakHtml}
           <div class="room-agents-dock">${dockHtml}</div>
         </div>
         <div class="room-body">
           <div>
-            <strong>${r.name}</strong>
-            <small>${r.sub}</small>
+            <strong>${isLunchParty ? 'Lounge · ¡Hora del lunch! ☕' : r.name}</strong>
+            <small>${isLunchParty ? 'Regresan a sus oficinas en ' + breakSecsLeft + ' s' : r.sub}</small>
           </div>
           <span class="room-arrow">→</span>
         </div>
@@ -391,22 +414,41 @@ function renderSidebar() {
 const workModeBtn = document.getElementById('workModeBtn');
 const coffeeBtn = document.getElementById('coffeeBtn');
 
-workModeBtn.addEventListener('click', () => {
+function returnToWork() {
+  if (breakTimer) {
+    clearInterval(breakTimer);
+    breakTimer = null;
+  }
   coffeeMode = false;
+  breakSecsLeft = 0;
   workModeBtn.classList.add('is-active');
   coffeeBtn.classList.remove('is-active');
-  liveLog.textContent = '● 6 agentes activos en 10 áreas';
+  liveLog.textContent = '● 6 agentes de vuelta en sus oficinas';
   renderSidebar();
-  renderRooms();
-});
+  selectRoom(ROOMS[0]);
+}
+
+workModeBtn.addEventListener('click', returnToWork);
 
 coffeeBtn.addEventListener('click', () => {
+  if (breakTimer) clearInterval(breakTimer);
   coffeeMode = true;
+  breakSecsLeft = 12;
   coffeeBtn.classList.add('is-active');
   workModeBtn.classList.remove('is-active');
-  selectRoom(ROOMS.find((r) => r.id === 'lounge'));
-  liveLog.textContent = '☕ Pausa de café en Lounge';
+  liveLog.textContent = `☕ Receso de lunch — regresan en ${breakSecsLeft}s`;
   renderSidebar();
+  selectRoom(ROOMS.find((r) => r.id === 'lounge'));
+
+  breakTimer = setInterval(() => {
+    breakSecsLeft -= 1;
+    if (breakSecsLeft <= 0) {
+      returnToWork();
+    } else {
+      liveLog.textContent = `☕ Receso de lunch — regresan en ${breakSecsLeft}s`;
+      renderRooms();
+    }
+  }, 1000);
 });
 
 searchInput.addEventListener('input', renderSidebar);
